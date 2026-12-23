@@ -1,0 +1,136 @@
+{
+  "name": "NEXORA - New Order or Booking to Google Sheets",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "nexora-record-created",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "1",
+      "name": "Record Created Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "nexora-record-created"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "record_id",
+              "value": "={{ $json.body.record_id }}",
+              "type": "number"
+            },
+            {
+              "name": "record_type",
+              "value": "={{ $json.body.record_type }}",
+              "type": "string"
+            },
+            {
+              "name": "customer_name",
+              "value": "={{ $json.body.customer_name }}",
+              "type": "string"
+            },
+            {
+              "name": "phone",
+              "value": "={{ $json.body.phone }}",
+              "type": "string"
+            },
+            {
+              "name": "item_or_service",
+              "value": "={{ $json.body.details.item_or_service || '' }}",
+              "type": "string"
+            },
+            {
+              "name": "quantity",
+              "value": "={{ $json.body.details.quantity || '' }}",
+              "type": "string"
+            },
+            {
+              "name": "requested_datetime",
+              "value": "={{ $json.body.details.requested_datetime || '' }}",
+              "type": "string"
+            },
+            {
+              "name": "created_at",
+              "value": "={{ $json.body.created_at }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2",
+      "name": "Normalize Record",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Orders"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "3",
+      "name": "Append to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        730,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Record Created Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Record": {
+      "main": [
+        [
+          {
+            "node": "Append to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1"
+}

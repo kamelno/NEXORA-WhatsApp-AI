@@ -1,0 +1,55 @@
+
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEXORA AI | WhatsApp Automation</title>
+<style>
+:root{--bg:#0b0d12;--panel:#151923;--line:#252c39;--text:#f4f6fb;--muted:#9aa4b5;--accent:#8b7cff;--green:#3dd6a0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,Tahoma,Arial,sans-serif}
+header{padding:22px 5%;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.logo{font-weight:800;letter-spacing:2px}.logo span{color:var(--accent)}.sub{color:var(--muted);font-size:13px}
+main{max-width:1200px;margin:28px auto;padding:0 20px}.hero{display:flex;justify-content:space-between;align-items:end;margin-bottom:22px;gap:15px;flex-wrap:wrap}
+h1{font-size:27px;margin:0 0 8px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:20px 0}
+.card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}.metric{font-size:30px;font-weight:800;margin-top:8px}
+.layout{display:grid;grid-template-columns:1.1fr .9fr;gap:16px}.panel h2{font-size:17px;margin:0 0 15px}
+.chat{height:390px;overflow:auto;background:#0e131b;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:85%;padding:11px 13px;border-radius:13px;line-height:1.6;font-size:14px}.bot{background:#242b3a;align-self:flex-start}.user{background:#443b7d;align-self:flex-end}
+form{display:flex;gap:8px;margin-top:10px}input{min-width:0;flex:1;background:#0e131b;border:1px solid var(--line);border-radius:10px;padding:12px;color:white}
+button{border:0;border-radius:10px;padding:0 18px;background:var(--accent);color:white;font-weight:700;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:right;padding:11px 7px;border-bottom:1px solid var(--line)}th{color:var(--muted)}
+.pill{color:var(--green);background:#14372e;padding:4px 8px;border-radius:20px;font-size:11px}
+.smallbtn{background:transparent;border:1px solid var(--line);padding:8px 12px}
+@media(max-width:800px){.cards{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}header{padding:18px 20px}}
+</style></head>
+<body>
+<header><div class="logo">NEXORA<span> AI</span></div><div class="sub">WhatsApp Support & Order Automation</div></header>
+<main>
+<section class="hero"><div><h1>لوحة التحكم الذكية</h1><div class="sub">تابع المحادثات والعملاء والطلبات من مكان واحد.</div></div><button class="smallbtn" onclick="refresh()">تحديث البيانات</button></section>
+<section class="cards">
+<div class="card"><div class="sub">المحادثات</div><div class="metric" id="m-conv">0</div></div>
+<div class="card"><div class="sub">العملاء المحتملون</div><div class="metric" id="m-leads">0</div></div>
+<div class="card"><div class="sub">الطلبات والحجوزات</div><div class="metric" id="m-orders">0</div></div>
+<div class="card"><div class="sub">تحويل لموظف</div><div class="metric" id="m-handoff">0</div></div>
+</section>
+<section class="layout">
+<div class="panel"><h2>تجربة المحادثة — Demo Chat</h2>
+<div class="chat" id="chat"><div class="msg bot">أهلاً بيك! أنا المساعد الذكي. اسألني عن الخدمات أو جرّب تسجيل طلب أو حجز.</div></div>
+<form id="chat-form"><input id="message" placeholder="اكتب رسالة تجريبية..." autocomplete="off" required><button>إرسال</button></form>
+<div class="sub" style="margin-top:9px">المحادثة تجريبية ولا ترسل رسائل حقيقية عبر WhatsApp.</div></div>
+<div class="panel"><h2>آخر الطلبات والحجوزات</h2><div style="overflow:auto"><table><thead><tr><th>العميل</th><th>النوع</th><th>التفاصيل</th><th>الحالة</th></tr></thead><tbody id="records"><tr><td colspan="4" class="sub">لا توجد سجلات بعد.</td></tr></tbody></table></div></div>
+</section>
+<section class="panel" style="margin-top:16px"><h2>آخر المحادثات</h2><div style="overflow:auto"><table><thead><tr><th>#</th><th>العميل</th><th>القناة</th><th>الحالة</th><th>التاريخ</th></tr></thead><tbody id="conversations"><tr><td colspan="5" class="sub">لا توجد محادثات بعد.</td></tr></tbody></table></div></section>
+</main>
+<script>
+let conversationId=null;
+const $=id=>document.getElementById(id);
+function addMsg(text,who){const d=document.createElement('div');d.className='msg '+who;d.textContent=text;$('chat').appendChild(d);$('chat').scrollTop=$('chat').scrollHeight}
+$('chat-form').addEventListener('submit',async e=>{e.preventDefault();const input=$('message');const message=input.value.trim();if(!message)return;input.value='';addMsg(message,'user');try{const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message,conversation_id:conversationId,customer_name:'Demo Customer',phone:'demo-user',channel:'demo'})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Request failed');conversationId=data.conversation_id;addMsg(data.reply,'bot');refresh()}catch(err){addMsg('حصل خطأ في الاتصال: '+err.message,'bot')}});
+async function refresh(){try{const r=await fetch('/api/overview');const d=await r.json();$('m-conv').textContent=d.metrics.conversations;$('m-leads').textContent=d.metrics.leads;$('m-orders').textContent=d.metrics.orders_bookings;$('m-handoff').textContent=d.metrics.handoffs;
+$('records').innerHTML=d.records.length?d.records.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.type==='booking'?'حجز':'طلب')}</td><td>${esc(x.item||'—')}</td><td><span class="pill">${esc(x.status)}</span></td></tr>`).join(''):'<tr><td colspan="4">لا توجد سجلات بعد.</td></tr>';
+$('conversations').innerHTML=d.conversations.length?d.conversations.map(x=>`<tr><td>${x.id}</td><td>${esc(x.name)}</td><td>${esc(x.channel)}</td><td>${esc(x.status)}</td><td>${new Date(x.created_at).toLocaleString('ar-EG')}</td></tr>`).join(''):'<tr><td colspan="5">لا توجد محادثات بعد.</td></tr>';
+}catch(e){}}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+refresh();setInterval(refresh,15000);
+</script></body></html>
