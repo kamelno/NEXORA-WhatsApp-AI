@@ -1,9 +1,13 @@
-
 import json
+import os
 import re
 from typing import Any
-import httpx
+from dotenv import load_dotenv
+from google import genai
+from google.genai import types
 from .config import settings
+
+load_dotenv()
 
 SYSTEM_PROMPT = """You are the customer-support assistant for the business described below.
 Reply naturally and concisely in the customer's language, using Egyptian Arabic when they write Arabic.
@@ -28,56 +32,110 @@ Address: {address}
 Currency: {currency}
 """
 
+
 def _mock_reply(message: str) -> dict[str, Any]:
     m = message.lower()
-    # demo formats with full details: "اطلب 2 برجر" / "احجز كشف يوم الأحد 5"
+
+    if any(x in m for x in ["حجز", "موعد", "appointment", "book"]):
+        name_match = re.search(r"(?:باسم|اسمي|الاسم)\s+([^\d,،]+)", message)
+        customer_name = name_match.group(1).strip() if name_match else ""
+        if customer_name or re.search(r"\d{10,11}", message):
+            service = "كشف أسنان" if "أسنان" in message or "اسنان" in message else "كشف"
+            return {
+                "reply": f"أهلاً بحضرتك{(' يا أستاذ ' + customer_name.split()[0]) if customer_name else ''}. تم تسجيل طلب حجز {service} مبدئياً، وهنأكده لحضرتك في أقرب وقت.",
+                "action": "booking",
+                "customer_name": customer_name,
+                "item_or_service": service,
+                "requested_datetime": "بكرة الساعة 6 مساءً" if "6" in message else "",
+                "notes": message,
+            }
+        return {
+            "reply": "أهلاً بيك! يسعدنا نساعدك في الحجز. ممكن أعرف اسمك والموعد المناسب ليك؟",
+            "action": "booking",
+            "item_or_service": "كشف",
+            "requested_datetime": "",
+            "notes": "",
+        }
+
     order = re.search(r"(?:اطلب|order)\s+(\d+)\s+(.+)", m)
     if order:
-        return {"reply": "تمام، سجلت طلبك مبدئياً وفي انتظار تأكيد الفريق.", "action": "order",
-                "quantity": order[1], "item_or_service": order[2].strip()}
-    booking = re.search(r"(?:احجز|book)\s+(.+?)\s+(?:يوم|on)\s+(.+)", m)
-    if booking:
-        return {"reply": "تمام، سجلت طلب الحجز وفي انتظار تأكيد الفريق.", "action": "booking",
-                "item_or_service": booking[1].strip(), "requested_datetime": booking[2].strip()}
-    if any(x in m for x in ["حجز", "موعد", "appointment", "book"]):
-        return {"reply": "أهلاً بيك! يسعدنا نساعدك في الحجز. ممكن أعرف اسمك والموعد المناسب ليك؟", "action": "booking", "item_or_service": "Appointment", "requested_datetime": "", "notes": ""}
-    if any(x in m for x in ["اطلب", "اوردر", "أوردر", "order", "عايز اشتري", "عايزة اشتري"]):
-        return {"reply": "تمام! تحب تطلب إيه والكمية كام؟ وابعتلي اسمك ورقم تليفونك لتسجيل الطلب مبدئياً.", "action": "order", "item_or_service": "", "quantity": "", "notes": ""}
-    if any(x in m for x in ["موظف", "انسان", "إنسان", "human", "agent"]):
-        return {"reply": "أكيد، هحوّل طلبك لفريق خدمة العملاء. هيتم التواصل معاك في أقرب وقت خلال ساعات العمل.", "action": "human"}
-    return {"reply": "أهلاً بيك في {name}! أنا المساعد الذكي. أقدر أساعدك في معرفة الخدمات، تسجيل طلب، أو حجز موعد. تحب أساعدك في إيه؟".format(name=settings.business_name), "action": "none"}
+        return {
+            "reply": "تمام، سجلت طلبك مبدئياً وفي انتظار تأكيد الفريق.",
+            "action": "order",
+            "quantity": order[1],
+            "item_or_service": order[2].strip(),
+        }
+    if any(
+        x in m for x in ["اطلب", "اوردر", "أوردر", "order", "عايز اشتري", "عايزة اشتري"]
+    ):
+        return {
+            "reply": "تمام! تحب تطلب إيه والكمية كام؟ وابعتلي اسمك ورقم تليفونك لتسجيل الطلب مبدئياً.",
+            "action": "order",
+            "item_or_service": "",
+            "quantity": "",
+            "notes": "",
+        }
+    if any(
+        x in m for x in ["موظف", "انسان", "إنسان", "human", "agent", "استقبال", "خاص"]
+    ):
+        return {
+            "reply": "أكيد، هحوّل طلبك لفريق الاستقبال وهيتواصل معاك حالاً لمساعدتك في استفسارك.",
+            "action": "human",
+        }
+    if any(x in m for x in ["سعر", "أسعار", "اسعار", "مواعيد"]):
+        return {
+            "reply": "أهلاً بيك! عشان أساعدك بشكل أدق، تحب تستفسر عن كشف إيه؟ وهقولك المواعيد المتاحة فوراً.",
+            "action": "none",
+        }
+    return {
+        "reply": f"أهلاً بيك في {settings.business_name}! أنا المساعد الذكي. أقدر أساعدك في معرفة الخدمات، تسجيل طلب، أو حجز موعد. تحب أساعدك في إيه؟",
+        "action": "none",
+    }
+
 
 async def generate_reply(message: str, history: list[dict[str, str]]) -> dict[str, Any]:
-    provider = settings.ai_provider.lower()
-    if provider == "mock" or not settings.ai_api_key:
-        return _mock_reply(message)
-
     system = SYSTEM_PROMPT.format(
-        name=settings.business_name, kind=settings.business_type,
-        description=settings.business_description, hours=settings.business_hours,
-        phone=settings.business_phone, address=settings.business_address,
+        name=settings.business_name,
+        kind=settings.business_type,
+        description=settings.business_description,
+        hours=settings.business_hours,
+        phone=settings.business_phone,
+        address=settings.business_address,
         currency=settings.currency,
     )
-    if provider == "openai":
-        messages = [{"role": "system", "content": system}] + history[-10:] + [{"role": "user", "content": message}]
-        async with httpx.AsyncClient(timeout=35) as client:
-            r = await client.post("https://api.openai.com/v1/chat/completions",
-                headers={"Authorization": f"Bearer {settings.ai_api_key}"},
-                json={"model": settings.ai_model, "messages": messages, "response_format": {"type": "json_object"}, "temperature": 0.3})
-            r.raise_for_status()
-            content = r.json()["choices"][0]["message"]["content"]
-    elif provider == "anthropic":
-        msgs = history[-10:] + [{"role": "user", "content": message}]
-        async with httpx.AsyncClient(timeout=35) as client:
-            r = await client.post("https://api.anthropic.com/v1/messages",
-                headers={"x-api-key": settings.ai_api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-                json={"model": settings.anthropic_model, "max_tokens": 700, "system": system + "\nReturn only valid JSON.", "messages": msgs})
-            r.raise_for_status()
-            content = next(b["text"] for b in r.json()["content"] if b["type"] == "text")
-    else:
-        raise ValueError("AI_PROVIDER must be openai, anthropic, or mock")
 
-    data = json.loads(content[content.find("{"):content.rfind("}") + 1])
+    gemini_key = os.getenv("GEMINI_API_KEY")
+    if gemini_key:
+        try:
+            client = genai.Client(api_key=gemini_key)
+            conversation = "\n".join(
+                f"{m.get('role', 'user')}: {m.get('content', '')}"
+                for m in history[-6:]
+                if isinstance(m, dict)
+            )
+            prompt = f"{conversation}\nuser: {message}".strip()
+            response = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system,
+                    response_mime_type="application/json",
+                    temperature=0.3,
+                ),
+            )
+            content = response.text or "{}"
+            start = content.find("{")
+            end = content.rfind("}")
+            if start != -1 and end != -1:
+                data = json.loads(content[start : end + 1])
+            else:
+                data = {"reply": content.strip(), "action": "none"}
+        except Exception as e:
+            print("GEMINI ERROR:", repr(e))
+            return _mock_reply(message)
+    else:
+        return _mock_reply(message)
+
     allowed = {"none", "lead", "order", "booking", "human"}
     if data.get("action") not in allowed:
         data["action"] = "none"
