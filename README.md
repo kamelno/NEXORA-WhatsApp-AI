@@ -95,7 +95,11 @@ pip install -r requirements.txt
 pytest -q
 ```
 
-Tests cover health/dashboard responses, authentication, conversation behavior, duplicate WhatsApp message handling, and record creation.
+Tests cover health/dashboard responses, authentication, conversation behavior, duplicate WhatsApp message handling, and record creation. Test runs use an isolated temporary SQLite database.
+
+## Deployment
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for the proposed Render configuration and safe mock-mode settings. **No public demo is deployed yet.**
 
 ## Project structure
 
