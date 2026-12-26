@@ -7,9 +7,11 @@ A FastAPI MVP for business messaging workflows: it handles chat, captures lead/o
 ## What it does
 
 - Provides a browser dashboard and demo chat through FastAPI.
-- Stores conversations, messages, leads, orders, bookings, and processed WhatsApp message IDs in SQLite.
+- Stores conversations, messages, leads, orders, bookings, and processed WhatsApp message IDs in SQLite locally or PostgreSQL when deployed.
 - Handles incoming text-message webhooks from Meta, checks the configured signature in production, and sends a reply when WhatsApp credentials are configured.
-- Uses Gemini when `GEMINI_API_KEY` is set; otherwise, it uses deterministic mock replies. The configured `AI_PROVIDER`, `AI_API_KEY`, and model settings are not currently used to select providers.
+- Uses Gemini structured responses when `AI_PROVIDER=gemini` and `GEMINI_API_KEY` is configured. Missing keys and provider failures return explicit errors; Gemini mode does not silently switch to mock. Deterministic replies are available only when `AI_PROVIDER=mock` is explicitly selected.
+- Preserves conversation messages in the configured database. An active booking is tracked in the conversation status and gathers a name, date, and time across turns; relative dates use `BUSINESS_TIMEZONE`.
+- Saves a completed request in the existing `orders_bookings` table before replying. This is a demo request only; it does not check availability or create an external reservation.
 - Sends newly created records to an optional n8n webhook. The included workflow normalizes the event and appends it to Google Sheets after credentials and a spreadsheet ID are supplied.
 - Requires HTTP Basic authentication for the dashboard and chat API outside development mode.
 
@@ -18,8 +20,8 @@ A FastAPI MVP for business messaging workflows: it handles chat, captures lead/o
 ```mermaid
 flowchart LR
     U[Demo client or WhatsApp customer] -->|/api/chat or Meta webhook| API[FastAPI]
-    API --> AI[Gemini when configured, otherwise mock]
-    AI --> DB[(SQLite conversations and records)]
+    API --> AI[Gemini or explicitly selected mock]
+    AI --> DB[(SQLite locally or PostgreSQL in deployment)]
     API -->|WhatsApp reply when configured| META[Meta Cloud API]
     DB -->|New lead, order, or booking| N8N[n8n webhook]
     N8N -->|Configured workflow| SHEETS[Google Sheets]
@@ -68,7 +70,10 @@ Copy `backend/.env.example` to `backend/.env`. The sample defaults are for local
 | `ENVIRONMENT` | Development mode permits dashboard access without a password; use `production` for deployment. |
 | `DASHBOARD_PASSWORD` | Password for the `admin` dashboard/API user outside development. |
 | `DATABASE_URL` | SQLAlchemy database URL; Compose uses a SQLite file in the mounted `data/` directory. |
-| `GEMINI_API_KEY` | Enables the Gemini code path in `backend/app/ai.py`; keep it server-side. |
+| `AI_PROVIDER` | `gemini` (default) or explicit `mock` demo mode. |
+| `GEMINI_API_KEY` | Required in Gemini mode; keep it server-side. |
+| `GEMINI_MODEL` | Optional model ID; defaults to `gemini-2.5-flash`. |
+| `BUSINESS_TIMEZONE` | IANA timezone for relative booking dates; defaults to `Africa/Cairo`. |
 | `WHATSAPP_VERIFY_TOKEN` | Meta webhook subscription verification token. |
 | `WHATSAPP_APP_SECRET` | Used to verify Meta request signatures in production. |
 | `WHATSAPP_ACCESS_TOKEN` | Enables outbound WhatsApp replies. |
@@ -95,11 +100,11 @@ pip install -r requirements.txt
 pytest -q
 ```
 
-Tests cover health/dashboard responses, authentication, conversation behavior, duplicate WhatsApp message handling, and record creation. Test runs use an isolated temporary SQLite database.
+Tests cover health/dashboard access, authentication, conversation persistence, Arabic and English multi-turn bookings, Gemini errors and structured output, duplicate prevention, and database-before-confirmation behavior. Test runs use an isolated temporary SQLite database.
 
 ## Deployment
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for the proposed Render configuration and safe mock-mode settings. **No public demo is deployed yet.**
+See [DEPLOYMENT.md](DEPLOYMENT.md) for Vercel and Neon setup notes. **No public demo is deployed yet.**
 
 ## Project structure
 

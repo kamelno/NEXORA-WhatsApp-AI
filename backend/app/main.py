@@ -14,7 +14,19 @@ from .config import settings
 from .database import Base, engine, get_db
 from .models import Conversation, Message, Lead, OrderBooking, ProcessedMessage
 from .schemas import ChatRequest, ChatResponse
-from .ai import generate_reply
+from .ai import (
+    GeminiConfigurationError,
+    GeminiProviderError,
+    GeminiRateLimitError,
+    GeminiTimeoutError,
+    generate_reply,
+)
+from .booking import (
+    booking_context,
+    extract_booking_details,
+    has_booking_intent,
+    is_booking_confirmation,
+)
 
 Base.metadata.create_all(bind=engine)
 app = FastAPI(title=settings.app_name, version="0.1.0")
@@ -59,12 +71,191 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)):
         db.add(conversation); db.commit(); db.refresh(conversation)
     history_rows = db.scalars(select(Message).where(Message.conversation_id == conversation.id).order_by(Message.id)).all()
     history = [{"role": m.role, "content": m.content} for m in history_rows if m.role in ("user", "assistant")]
+    booking_in_progress = conversation.status == "booking_in_progress"
+    if has_booking_intent(payload.message):
+        booking_in_progress = True
+        conversation.status = "booking_in_progress"
     db.add(Message(conversation_id=conversation.id, role="user", content=payload.message))
+    db.commit()
+    model_history = (
+        booking_context(history, payload.message)[:-1]
+        if booking_in_progress
+        else history
+    )
     try:
-        result = await generate_reply(payload.message, history)
-    except Exception:
-        db.rollback()
-        raise HTTPException(status_code=502, detail="AI provider request failed. Check provider configuration.")
+        result = await generate_reply(
+            payload.message,
+            model_history,
+            booking_in_progress=booking_in_progress,
+        )
+    except GeminiConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except GeminiTimeoutError as exc:
+        raise HTTPException(status_code=504, detail="Gemini request timed out. Retry later.") from exc
+    except GeminiRateLimitError as exc:
+        raise HTTPException(status_code=429, detail="Gemini rate limit reached. Retry later.") from exc
+    except GeminiProviderError as exc:
+        raise HTTPException(status_code=502, detail="Gemini request failed. Retry later.") from exc
+
+    if (
+        conversation.status == "booking_request_saved"
+        and is_booking_confirmation(payload.message)
+    ):
+        existing = (
+            db.query(OrderBooking)
+            .filter_by(
+                conversation_id=conversation.id,
+                record_type="booking",
+                status="pending_confirmation",
+            )
+            .order_by(desc(OrderBooking.id))
+            .first()
+        )
+        if existing is None:
+            raise HTTPException(
+                status_code=409,
+                detail="The saved demo booking request could not be found.",
+            )
+        reply = (
+            "تم تأكيد تسجيل طلب الحجز التجريبي. لا يوجد حجز خارجي مؤكد ولم يتم التحقق من التوافر."
+            if not payload.message.isascii()
+            else "Your demo booking request is recorded. No external reservation is confirmed and availability was not checked."
+        )
+        db.add(
+            Message(
+                conversation_id=conversation.id,
+                role="assistant",
+                content=reply,
+            )
+        )
+        db.commit()
+        return ChatResponse(
+            conversation_id=conversation.id,
+            reply=reply,
+            action="booking",
+            saved_record_id=existing.id,
+        )
+
+    if result.get("action") == "booking" and not booking_in_progress:
+        booking_in_progress = True
+        conversation.status = "booking_in_progress"
+
+    if booking_in_progress:
+        booking_messages = booking_context(history, payload.message)
+        details = extract_booking_details(
+            booking_messages,
+            result,
+            settings.business_timezone,
+            settings.business_hours,
+            known_name=payload.customer_name,
+        )
+        customer_name = details["customer_name"]
+        requested_date = details["requested_date"]
+        requested_time = details["requested_time"]
+        missing = []
+        if not customer_name:
+            missing.append("name")
+        if not requested_date:
+            missing.append("date")
+        if not requested_time:
+            missing.append("time")
+
+        if missing:
+            conversation.status = "booking_in_progress"
+            arabic = not payload.message.isascii()
+            questions = []
+            if not customer_name:
+                questions.append("الاسم")
+            if not requested_date:
+                questions.append("اليوم")
+            if not requested_time:
+                questions.append("الوقت")
+            if arabic:
+                reply = "أكيد، ما " + " و".join(questions) + " المناسب لطلب الحجز؟"
+            else:
+                reply = "What " + " and ".join(questions) + " would you prefer for the booking request?"
+            db.add(
+                Message(
+                    conversation_id=conversation.id,
+                    role="assistant",
+                    content=reply,
+                )
+            )
+            db.commit()
+            return ChatResponse(
+                conversation_id=conversation.id,
+                reply=reply,
+                action="booking",
+            )
+
+        requested_datetime = (
+            f"{requested_date} {requested_time} {settings.business_timezone}"
+        )
+        item_or_service = str(result.get("item_or_service") or "appointment request")[:200]
+        existing = db.scalar(
+            select(OrderBooking.id).filter_by(
+                conversation_id=conversation.id,
+                record_type="booking",
+                requested_datetime=requested_datetime,
+                status="pending_confirmation",
+            ).limit(1)
+        )
+        if existing:
+            saved_id = existing
+        else:
+            record = OrderBooking(
+                conversation_id=conversation.id,
+                record_type="booking",
+                customer_name=customer_name,
+                phone=payload.phone,
+                item_or_service=item_or_service,
+                requested_datetime=requested_datetime,
+                notes="Demo booking request; external availability not checked.",
+                status="pending_confirmation",
+            )
+            db.add(record)
+            db.flush()
+            saved_id = record.id
+        conversation.customer_name = customer_name
+        conversation.status = "booking_request_saved"
+        db.commit()
+
+        date_label = requested_date
+        requested_clock = datetime.strptime(requested_time, "%H:%M")
+        clock = requested_clock.strftime("%I:%M %p").lstrip("0")
+        if payload.message.isascii():
+            reply = (
+                f"Demo booking request saved for {customer_name} on {date_label} at {clock}. "
+                "This is not a confirmed external reservation; availability was not checked. "
+                "Would you like to confirm this demo request?"
+            )
+        else:
+            arabic_hour = requested_clock.hour % 12 or 12
+            arabic_period = "مساءً" if requested_clock.hour >= 12 else "صباحاً"
+            arabic_clock = str(arabic_hour)
+            if requested_clock.minute:
+                arabic_clock += f":{requested_clock.minute:02d}"
+            reply = (
+                f"تم تسجيل طلب حجز تجريبي باسم {customer_name} يوم {date_label} "
+                f"الساعة {arabic_clock} {arabic_period}. "
+                "الطلب غير مؤكد كتوافر فعلي ولم يتم التحقق من المواعيد. "
+                "هل ترغب في تأكيد تسجيل الطلب التجريبي؟"
+            )
+        db.add(
+            Message(
+                conversation_id=conversation.id,
+                role="assistant",
+                content=reply,
+            )
+        )
+        db.commit()
+        return ChatResponse(
+            conversation_id=conversation.id,
+            reply=reply,
+            action="booking",
+            saved_record_id=saved_id,
+        )
+
     action = result.get("action", "none")
     saved_id = None
     if action == "lead":

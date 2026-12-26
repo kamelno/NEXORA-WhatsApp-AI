@@ -37,10 +37,14 @@ Set these in Vercel project settings for the production environment. Never commi
 | `ENVIRONMENT` | `production` |
 | `DATABASE_URL` | Neon pooled PostgreSQL connection string |
 | `DASHBOARD_PASSWORD` | Strong private value; Basic-auth username is `admin` |
+| `AI_PROVIDER` | `gemini` when configuring Gemini; `mock` only for an explicitly labeled offline demo |
+| `GEMINI_API_KEY` | Required when `AI_PROVIDER=gemini`; add through Vercel Environment Variables without committing it |
+| `GEMINI_MODEL` | Optional model identifier; defaults to `gemini-2.5-flash` |
 | `APP_NAME` | Optional; defaults to `NEXORA WhatsApp AI` |
 | `BUSINESS_NAME` | Optional demo-business name |
 | `BUSINESS_DESCRIPTION` | Optional demo-business description |
 | `BUSINESS_HOURS` | Optional hours text |
+| `BUSINESS_TIMEZONE` | IANA timezone used for relative booking dates; defaults to `Africa/Cairo` |
 | `BUSINESS_PHONE` | Optional placeholder or demo phone |
 | `BUSINESS_ADDRESS` | Optional placeholder or demo address |
 | `CURRENCY` | Optional; defaults to `EGP` |
@@ -49,7 +53,8 @@ Leave external integrations unset for the free mock demo:
 
 | Variable | Demo setting |
 |---|---|
-| `GEMINI_API_KEY` | Leave unset; deterministic mock mode remains active |
+| `AI_PROVIDER` | Set to `mock` only when intentionally running the labeled deterministic demo |
+| `GEMINI_API_KEY` | Do not provide when explicitly using `AI_PROVIDER=mock`; Gemini is then not active |
 | `AI_API_KEY` | Leave unset |
 | `WHATSAPP_VERIFY_TOKEN` | Leave unset or use a random temporary value |
 | `WHATSAPP_ACCESS_TOKEN` | Leave unset; outbound WhatsApp is disabled |
@@ -58,7 +63,7 @@ Leave external integrations unset for the free mock demo:
 | `N8N_WEBHOOK_URL` | Leave unset |
 | `GOOGLE_SHEETS_WEBHOOK_URL` | Leave unset |
 
-Do not set `ENVIRONMENT=development` on a public deployment. Do not enable real WhatsApp sending, LLM keys, or n8n webhook delivery until credentials and external integrations are explicitly approved and tested.
+If `AI_PROVIDER=gemini` and the key is missing, chat returns a clear service-configuration error; it does not silently fall back to mock. Do not set `ENVIRONMENT=development` on a public deployment. Do not enable real WhatsApp sending or n8n webhook delivery until credentials and external integrations are explicitly approved and tested.
 
 ## Temporary and free-tier limits
 

@@ -12,10 +12,11 @@ class Settings(BaseSettings):
     business_phone: str = ""
     business_address: str = ""
     currency: str = "EGP"
-    ai_provider: str = "openai"  # openai | anthropic | mock
+    ai_provider: str = "gemini"  # gemini | mock
     ai_api_key: str = ""
     ai_model: str = "gpt-4o-mini"
     anthropic_model: str = "claude-haiku-5-5"
+    business_timezone: str = "Africa/Cairo"
     dashboard_password: str = ""
     whatsapp_verify_token: str = "change-me"
     whatsapp_access_token: str = ""
