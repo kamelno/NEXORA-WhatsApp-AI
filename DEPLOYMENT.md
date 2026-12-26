@@ -1,60 +1,86 @@
-# NEXORA Demo Deployment
+# NEXORA Vercel + Neon Deployment Preparation
 
 ## Status
 
-**Not deployed.** There is no verified public URL yet. This document records a no-cost deployment target and its safe demo configuration; it is not evidence of a live service.
+**Not deployed.** This repository is prepared for Vercel Hobby plus a Neon Free PostgreSQL database, but no public URL or hosted database has been created.
 
-## Recommended target
+## Hosting configuration
 
-Use a **Render Docker Web Service** for the FastAPI API and dashboard. Use only a free instance if Render offers it for the account and region at deployment time. Do not add a paid disk or paid add-ons without explicit approval.
-
-The service can run without Gemini, Meta, Google Sheets, or n8n credentials. With no `GEMINI_API_KEY`, the assistant uses deterministic mock replies. The n8n workflow is a separate optional service and is not part of this proposed deployment.
-
-## Render service settings
-
+- Platform: Vercel Hobby
 - Repository: `kamelno/NEXORA-WhatsApp-AI`
-- Branch: `phase-2/nexora-live-demo`
-- Runtime: Docker
-- Root directory / Docker context: `backend`
-- Dockerfile: `backend/Dockerfile`
-- Health check path: `/health`
-- Instance: free tier only, if available
-- Persistent disk: none; SQLite data is disposable and must not contain real customer information
+- Production branch: `phase-2/nexora-live-demo`
+- Vercel root directory: `backend`
+- Python entry point: `app/main.py`
+- Static bundle: `static/**`
+- Database: Neon Free PostgreSQL
 
-Before applying these settings, verify the current Render plan and estimated cost in the account UI. If any paid plan or add-on is required, stop and request approval.
+Deploy only after selecting the free Hobby and Neon Free tiers and reviewing their current limits in the account UI. Stop if any paid resource or usage overage would be required.
 
-## Environment configuration
+The backend is configured as a serverless Python function by `backend/vercel.json`. The configuration includes `static/**` so `app/main.py` can read `static/index.html` and serve static assets at runtime.
 
-Set values through the hosting provider's secret/environment settings, not repository files:
+## Neon database setup
+
+Create a database only inside a Neon Free project. Use a Pooled connection string for `DATABASE_URL` when Neon provides it. The application normalizes these URL forms:
+
+- `postgres://...` becomes `postgresql+psycopg://...`
+- `postgresql://...` becomes `postgresql+psycopg://...`
+- Existing `postgresql+psycopg://...` URLs are preserved
+
+The PostgreSQL engine uses SQLAlchemy `NullPool` and `pool_pre_ping=True`, which is appropriate for serverless/Vercel connections. SQLite remains unchanged for local development and tests.
+
+## Vercel environment variables
+
+Set these in Vercel project settings for the production environment. Never commit a real value.
+
+| Variable | Required demo value |
+|---|---|
+| `ENVIRONMENT` | `production` |
+| `DATABASE_URL` | Neon pooled PostgreSQL connection string |
+| `DASHBOARD_PASSWORD` | Strong private value; Basic-auth username is `admin` |
+| `APP_NAME` | Optional; defaults to `NEXORA WhatsApp AI` |
+| `BUSINESS_NAME` | Optional demo-business name |
+| `BUSINESS_DESCRIPTION` | Optional demo-business description |
+| `BUSINESS_HOURS` | Optional hours text |
+| `BUSINESS_PHONE` | Optional placeholder or demo phone |
+| `BUSINESS_ADDRESS` | Optional placeholder or demo address |
+| `CURRENCY` | Optional; defaults to `EGP` |
+
+Leave external integrations unset for the free mock demo:
 
 | Variable | Demo setting |
 |---|---|
-| `ENVIRONMENT` | `production` so dashboard/API Basic authentication is enforced. |
-| `DATABASE_URL` | `sqlite:////tmp/nexora.db` for disposable demo data on the instance filesystem. |
-| `DASHBOARD_PASSWORD` | Required; set a strong private value in the host dashboard. The Basic-auth username is `admin`. |
-| `WHATSAPP_VERIFY_TOKEN` | Set a random value; do not reuse a personal or production token. |
-| `GEMINI_API_KEY` | Leave unset to use deterministic mock responses. |
-| `WHATSAPP_ACCESS_TOKEN` | Leave unset; no real outbound WhatsApp messages will be sent. |
-| `WHATSAPP_PHONE_NUMBER_ID` | Leave unset. |
-| `WHATSAPP_APP_SECRET` | Leave unset unless the Meta webhook is intentionally configured. |
-| `N8N_WEBHOOK_URL` | Leave unset unless a separately secured n8n deployment is configured. |
+| `GEMINI_API_KEY` | Leave unset; deterministic mock mode remains active |
+| `AI_API_KEY` | Leave unset |
+| `WHATSAPP_VERIFY_TOKEN` | Leave unset or use a random temporary value |
+| `WHATSAPP_ACCESS_TOKEN` | Leave unset; outbound WhatsApp is disabled |
+| `WHATSAPP_PHONE_NUMBER_ID` | Leave unset |
+| `WHATSAPP_APP_SECRET` | Leave unset |
+| `N8N_WEBHOOK_URL` | Leave unset |
+| `GOOGLE_SHEETS_WEBHOOK_URL` | Leave unset |
 
-Do not set `ENVIRONMENT=development` on a public service: that disables dashboard/API authentication when no dashboard password is configured. The current provider-selection settings do not select AI models; the implemented Gemini path is enabled only by `GEMINI_API_KEY`.
+Do not set `ENVIRONMENT=development` on a public deployment. Do not enable real WhatsApp sending, LLM keys, or n8n webhook delivery until credentials and external integrations are explicitly approved and tested.
 
-## Post-deployment verification
+## Temporary and free-tier limits
 
-Do not publish or call the service live until these checks pass against its HTTPS URL:
+- Vercel Hobby and Neon Free services may suspend, sleep, pause, or limit compute and database usage.
+- Vercel serverless functions have execution and cold-start limits and may not retain data in local SQLite files.
+- Neon Free has temporary storage, compute, and project limits that can change. Monitor usage and stop before a paid plan or overage is required.
+- SQLite is suitable only for local development and tests. The public demo must use Neon PostgreSQL.
+- `/tmp` storage on Vercel is ephemeral and must not hold the primary database or real customer records.
+- Neon and Vercel may impose connection, branch, retention, region, and background-process limits.
+
+Only public, non-sensitive demo data should be stored in the temporary database.
+
+## Verification before publication
+
+Do not publish or call the service live until these checks pass:
 
 1. `GET /health` returns HTTP 200.
-2. The dashboard loads and requires the configured Basic-auth credentials.
-3. `GET /docs` loads.
-4. A mock chat request returns a response with `action` and a saved record for a complete order.
-5. The dashboard reflects the saved record.
-6. No Meta, LLM, Sheets, or n8n traffic is emitted when those integrations are unset.
-7. Confirm that any entered demo data is disposable and is not real personal information.
+2. The dashboard requires the configured Basic-auth credentials.
+3. `GET /docs` loads from the HTTPS deployment.
+4. `GET /static/index.html` or a static asset required by the dashboard loads successfully.
+5. A mock chat order request returns an HTTP 200 response and saved record.
+6. Dashboard overview data shows the created demo record.
+7. No real WhatsApp, Gemini, n8n, or Google Sheets request occurs.
 
-For a public portfolio audience, distribute the demo login privately. Do not put its password in this repository or in the landing page.
-
-## QR and landing page
-
-Generate a QR code and add a demo link to the central portfolio landing page only after the HTTPS URL has been tested externally. No URL or QR code is currently available.
+Do not add a QR code or public demo URL until external verification is complete.

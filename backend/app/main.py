@@ -1,6 +1,7 @@
 
 import hashlib, hmac, logging, secrets
 from datetime import datetime, timezone
+from pathlib import Path
 from fastapi import FastAPI, Depends, HTTPException, Request, Query
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from sqlalchemy.exc import IntegrityError
@@ -19,6 +20,8 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(title=settings.app_name, version="0.1.0")
 logger = logging.getLogger("nexora")
 basic = HTTPBasic(auto_error=False)
+BASE_DIR = Path(__file__).resolve().parent.parent
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 def require_auth(credentials: HTTPBasicCredentials | None = Depends(basic)):
     if not settings.dashboard_password:
@@ -38,7 +41,7 @@ def is_complete(action: str, result: dict) -> bool:
 
 @app.get("/", response_class=HTMLResponse, dependencies=protected)
 def dashboard():
-    with open("static/index.html", encoding="utf-8") as f:
+    with open(BASE_DIR / "static" / "index.html", encoding="utf-8") as f:
         return f.read()
 
 @app.get("/health")
