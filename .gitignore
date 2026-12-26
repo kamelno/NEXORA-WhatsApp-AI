@@ -1,8 +1,12 @@
 .env
 backend/.env
 *.db
+*.log
 __pycache__/
+*.py[cod]
 .pytest_cache/
 .venv/
+venv/
+.coverage
 data/
 n8n_data/

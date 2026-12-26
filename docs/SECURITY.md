@@ -8,6 +8,6 @@ Before production:
 5. Verify Meta webhook signatures (required when app secret is configured).
 6. Add consent, retention and deletion procedures for customer personal data; collect only necessary fields.
 7. Do not use the bot for diagnosis or emergency medical advice. For clinics, route medical questions to qualified staff.
-8. Add idempotency using WhatsApp message IDs before handling retries in production.
+8. Validate webhook duplicate handling against Meta retries and persist idempotency state reliably in production.
 9. Confirm WhatsApp opt-in and template/message-window rules with Meta before outbound campaigns.
 10. Test failure paths, human handoff, backups and restore.
